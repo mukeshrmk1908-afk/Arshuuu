@@ -43,3 +43,21 @@ export function isInvalidGeminiKey(error) {
   const details = `${error?.message || ''} ${error?.body || ''}`
   return details.includes('API_KEY_INVALID')
 }
+
+export function hasGeminiApiKey() {
+  return Boolean(process.env.GEMINI_API_KEY || process.env.Arshuu_Key)
+}
+
+export async function withGeminiApiKey(request) {
+  const keys = [process.env.GEMINI_API_KEY, process.env.Arshuu_Key].filter(Boolean)
+  let lastError
+  for (const key of keys) {
+    try {
+      return await request(key)
+    } catch (error) {
+      if (!isInvalidGeminiKey(error)) throw error
+      lastError = error
+    }
+  }
+  throw lastError || new Error('No Gemini API key is configured')
+}

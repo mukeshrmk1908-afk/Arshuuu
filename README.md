@@ -25,6 +25,8 @@ The API uses Google's current `@google/genai` SDK and defaults to `gemini-4-neon
 
 For Vercel, add `GEMINI_API_KEY` as a **Secret** environment variable for Production (and Preview/Development if desired), then redeploy. Never use a `VITE_` prefix for the key.
 
+The existing Vercel secret `Arshuu_Key` is also tried as a compatibility fallback if `GEMINI_API_KEY` is rejected. Prefer `GEMINI_API_KEY` for future configuration; the server never returns either secret to the browser.
+
 ## Firebase
 
 Set the optional `VITE_FIREBASE_*` variables for Firebase Authentication, Firestore and Storage. No Firebase credentials are currently configured, so the interface uses clearly labeled local educational sample data.

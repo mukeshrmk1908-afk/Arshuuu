@@ -2,7 +2,7 @@ import cors from 'cors'
 import dotenv from 'dotenv'
 import express from 'express'
 import { GoogleGenAI } from '@google/genai'
-import { isInvalidGeminiKey, isStringArray, materialAnalysisSchema, readText } from './api/ai/material-schema.js'
+import { hasGeminiApiKey, isInvalidGeminiKey, isStringArray, materialAnalysisSchema, readText, withGeminiApiKey } from './api/ai/material-schema.js'
 
 dotenv.config()
 
@@ -11,7 +11,7 @@ app.use(cors())
 app.use(express.json({ limit: '1mb' }))
 
 app.get('/api/health', (_req, res) => {
-  res.json({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY) })
+  res.json({ status: 'ok', geminiConfigured: hasGeminiApiKey() })
 })
 
 app.get('/api/research/papers', async (req, res) => {
@@ -43,16 +43,18 @@ app.get('/api/research/papers', async (req, res) => {
 })
 
 app.post('/api/ai/gaps', async (req, res) => {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasGeminiApiKey()) {
     return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' })
   }
   const material = readText(req.body, 'material', 300) || 'Unknown material'
   const question = readText(req.body, 'question', 1000)
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-    const interaction = await ai.interactions.create({
-      model: process.env.GEMINI_MODEL || 'gemini-4-neon',
-      input: `Act as a cautious materials research assistant. Material: ${material}. Question: ${question || 'Describe research gaps and next investigations.'} Separate established findings from hypotheses. Do not invent citations or measured results. Give concise unresolved challenges, properties to measure, responsible experiments, and student research questions.`,
+    const interaction = await withGeminiApiKey(apiKey => {
+      const ai = new GoogleGenAI({ apiKey })
+      return ai.interactions.create({
+        model: process.env.GEMINI_MODEL || 'gemini-4-neon',
+        input: `Act as a cautious materials research assistant. Material: ${material}. Question: ${question || 'Describe research gaps and next investigations.'} Separate established findings from hypotheses. Do not invent citations or measured results. Give concise unresolved challenges, properties to measure, responsible experiments, and student research questions.`,
+      })
     })
     return res.json({ analysis: interaction.output_text })
   } catch (error) {
@@ -65,7 +67,7 @@ app.post('/api/ai/gaps', async (req, res) => {
 })
 
 app.post('/api/ai/analyze', async (req, res) => {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasGeminiApiKey()) {
     return res.status(503).json({
       error: 'GEMINI_API_KEY is not configured',
       instruction: 'Add GEMINI_API_KEY to .env, then restart the server.',
@@ -82,15 +84,17 @@ app.post('/api/ai/analyze', async (req, res) => {
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-    const interaction = await ai.interactions.create({
-      model: process.env.GEMINI_MODEL || 'gemini-4-neon',
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: materialAnalysisSchema,
-      },
-      input: `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Provide references only when verifiable; otherwise return an empty references list. Explicitly identify missing data.`,
+    const interaction = await withGeminiApiKey(apiKey => {
+      const ai = new GoogleGenAI({ apiKey })
+      return ai.interactions.create({
+        model: process.env.GEMINI_MODEL || 'gemini-4-neon',
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: materialAnalysisSchema,
+        },
+        input: `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Provide references only when verifiable; otherwise return an empty references list. Explicitly identify missing data.`,
+      })
     })
     const analysis = JSON.parse(interaction.output_text)
     const arrays = ['potentialApplications', 'compatibilityReasons', 'importantProperties', 'processing', 'modifications', 'limitations', 'environmentalConcerns', 'researchReferences', 'experiments', 'missingData']

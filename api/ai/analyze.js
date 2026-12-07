@@ -1,12 +1,12 @@
 import { GoogleGenAI } from '@google/genai'
-import { isInvalidGeminiKey, isStringArray, materialAnalysisSchema, readText } from './material-schema.js'
+import { hasGeminiApiKey, isInvalidGeminiKey, isStringArray, materialAnalysisSchema, readText, withGeminiApiKey } from './material-schema.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST')
     return res.status(405).json({ error: 'Method not allowed' })
   }
-  if (!process.env.GEMINI_API_KEY) {
+  if (!hasGeminiApiKey()) {
     return res.status(503).json({ error: 'GEMINI_API_KEY is not configured', instruction: 'Add GEMINI_API_KEY in Vercel project environment variables.' })
   }
 
@@ -20,15 +20,17 @@ export default async function handler(req, res) {
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
-    const interaction = await ai.interactions.create({
-      model: process.env.GEMINI_MODEL || 'gemini-4-neon',
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: materialAnalysisSchema,
-      },
-      input: `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Provide references only when verifiable; otherwise return an empty references list. Explicitly identify missing data.`,
+    const interaction = await withGeminiApiKey(apiKey => {
+      const ai = new GoogleGenAI({ apiKey })
+      return ai.interactions.create({
+        model: process.env.GEMINI_MODEL || 'gemini-4-neon',
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: materialAnalysisSchema,
+        },
+        input: `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Provide references only when verifiable; otherwise return an empty references list. Explicitly identify missing data.`,
+      })
     })
     const analysis = JSON.parse(interaction.output_text)
     const arrays = ['potentialApplications', 'compatibilityReasons', 'importantProperties', 'processing', 'modifications', 'limitations', 'environmentalConcerns', 'researchReferences', 'experiments', 'missingData']
