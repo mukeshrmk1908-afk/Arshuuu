@@ -38,3 +38,8 @@ export function readText(body, field, maxLength) {
   const value = body?.[field]
   return typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
 }
+
+export function isInvalidGeminiKey(error) {
+  const details = `${error?.message || ''} ${error?.body || ''}`
+  return details.includes('API_KEY_INVALID')
+}

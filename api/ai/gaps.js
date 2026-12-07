@@ -1,5 +1,5 @@
 import { GoogleGenAI } from '@google/genai'
-import { readText } from './material-schema.js'
+import { isInvalidGeminiKey, readText } from './material-schema.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -19,7 +19,10 @@ export default async function handler(req, res) {
     })
     return res.status(200).json({ analysis: interaction.output_text })
   } catch (error) {
-    console.error('Gemini gap analysis failed:', error)
+    if (isInvalidGeminiKey(error)) {
+      return res.status(503).json({ error: 'The configured Gemini API key was rejected. Replace GEMINI_API_KEY in Vercel with a valid Google AI Studio API key.' })
+    }
+    console.error('Gemini gap analysis failed:', error?.status || error?.statusCode || 'unknown status')
     return res.status(502).json({ error: 'The research-gap service could not complete the request.' })
   }
 }
