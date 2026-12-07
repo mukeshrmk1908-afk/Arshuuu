@@ -1,0 +1,90 @@
+import cors from 'cors'
+import dotenv from 'dotenv'
+import express from 'express'
+import { GoogleGenerativeAI } from '@google/generative-ai'
+
+dotenv.config()
+
+const app = express()
+app.use(cors())
+app.use(express.json({ limit: '1mb' }))
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', geminiConfigured: Boolean(process.env.GEMINI_API_KEY) })
+})
+
+app.get('/api/research/papers', async (req, res) => {
+  const query = String(req.query.q || '').trim()
+  const perPage = Math.min(25, Math.max(1, Number(req.query.perPage || 6)))
+  if (!query) return res.status(400).json({ error: 'A search query is required.' })
+
+  try {
+    const url = new URL('https://api.openalex.org/works')
+    url.searchParams.set('search', query)
+    url.searchParams.set('per-page', String(perPage))
+    url.searchParams.set('mailto', process.env.OPENALEX_EMAIL || 'nanowaste@example.org')
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`OpenAlex returned ${response.status}`)
+    const data = await response.json()
+    const results = (data.results || []).map((work) => ({
+      title: work.title || 'Untitled',
+      authors: (work.authorships || []).slice(0, 3).map((item) => item.author?.display_name).filter(Boolean).join(', ') || 'Author metadata unavailable',
+      year: work.publication_year || null,
+      journal: work.primary_location?.source?.display_name || 'Journal unavailable',
+      doi: work.doi ? work.doi.replace('https://doi.org/', '') : '',
+      url: work.doi || work.primary_location?.landing_page_url || work.id,
+    }))
+    return res.json({ results })
+  } catch (error) {
+    console.error('OpenAlex search failed:', error)
+    return res.status(502).json({ error: 'OpenAlex is currently unavailable. Try again later.' })
+  }
+})
+
+app.post('/api/ai/gaps', async (req, res) => {
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' })
+  }
+  const { material = 'Unknown material', question = '' } = req.body ?? {}
+  try {
+    const ai = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+    const model = ai.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-1.5-flash' })
+    const prompt = `Act as a cautious materials research assistant. Material: ${String(material).slice(0, 300)}. Question: ${String(question).slice(0, 1000)}. Separate established findings from hypotheses. Do not invent citations or measured results. Give concise unresolved challenges, properties to measure, responsible experiments, and student research questions.`
+    const result = await model.generateContent(prompt)
+    return res.json({ analysis: result.response.text() })
+  } catch (error) {
+    console.error('Gemini gap analysis failed:', error)
+    return res.status(502).json({ error: 'The research-gap service could not complete the request.' })
+  }
+})
+
+app.post('/api/ai/analyze', async (req, res) => {
+  if (!process.env.GEMINI_API_KEY) {
+    return res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured',
+      instruction: 'Add GEMINI_API_KEY to .env, then restart the server.',
+    })
+  }
+
+  const { wasteMaterial, composition, purity, technology, application } = req.body ?? {}
+  if (!wasteMaterial || !composition || !technology) {
+    return res.status(400).json({ error: 'Waste material, composition and target technology are required.' })
+  }
+
+  try {
+    const ai = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
+    const model = ai.getGenerativeModel({
+      model: process.env.GEMINI_MODEL || 'gemini-1.5-flash',
+      generationConfig: { responseMimeType: 'application/json' },
+    })
+    const prompt = `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Return JSON with these fields: potentialApplications, compatibilityReasons, importantProperties, processing, modifications, limitations, environmentalConcerns, researchReferences, experiments, confidence, evidenceLevel, missingData.`
+    const result = await model.generateContent(prompt)
+    return res.json(JSON.parse(result.response.text()))
+  } catch (error) {
+    console.error('Gemini analysis failed:', error)
+    return res.status(502).json({ error: 'The AI analysis service could not complete the request.' })
+  }
+})
+
+const port = Number(process.env.PORT || 8787)
+app.listen(port, () => console.log(`NanoWaste API listening on port ${port}`))

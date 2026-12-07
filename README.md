@@ -1,0 +1,37 @@
+# NanoWaste to Solar
+
+A responsive scientific material-discovery application built with React, TypeScript, Vite, Recharts, Framer Motion and Lucide.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+Open the Vite URL shown in the terminal.
+
+## AI API
+
+The secure Express integration is in `server.js`.
+
+```bash
+cp .env.example .env
+# Set GEMINI_API_KEY
+npm run server
+```
+
+The endpoint is `POST /api/ai/analyze`. It validates required inputs and requires a server-side Gemini key. Gemini responses must be treated as hypotheses until evidence is verified.
+
+## Firebase
+
+Set the optional `VITE_FIREBASE_*` variables for Firebase Authentication, Firestore and Storage. No Firebase credentials are currently configured, so the interface uses clearly labeled local educational sample data.
+
+## Production build
+
+```bash
+npm run build
+npm run preview
+```
+
+When deploying, serve the frontend and Express API on a supported host, keep credentials only in server environment variables, and configure Firestore security rules to restrict user-owned records.

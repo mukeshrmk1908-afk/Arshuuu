@@ -1,0 +1,10 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api/research/papers", "destination": "/api/research/papers" },
+    { "source": "/api/ai/analyze", "destination": "/api/ai/analyze" },
+    { "source": "/api/ai/gaps", "destination": "/api/ai/gaps" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}
