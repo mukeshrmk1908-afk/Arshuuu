@@ -1,7 +1,8 @@
 import cors from 'cors'
 import dotenv from 'dotenv'
 import express from 'express'
-import { GoogleGenerativeAI } from '@google/generative-ai'
+import { GoogleGenAI } from '@google/genai'
+import { isStringArray, materialAnalysisSchema, readText } from './api/ai/material-schema.js'
 
 dotenv.config()
 
@@ -45,13 +46,15 @@ app.post('/api/ai/gaps', async (req, res) => {
   if (!process.env.GEMINI_API_KEY) {
     return res.status(503).json({ error: 'GEMINI_API_KEY is not configured on the server.' })
   }
-  const { material = 'Unknown material', question = '' } = req.body ?? {}
+  const material = readText(req.body, 'material', 300) || 'Unknown material'
+  const question = readText(req.body, 'question', 1000)
   try {
-    const ai = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
-    const model = ai.getGenerativeModel({ model: process.env.GEMINI_MODEL || 'gemini-1.5-flash' })
-    const prompt = `Act as a cautious materials research assistant. Material: ${String(material).slice(0, 300)}. Question: ${String(question).slice(0, 1000)}. Separate established findings from hypotheses. Do not invent citations or measured results. Give concise unresolved challenges, properties to measure, responsible experiments, and student research questions.`
-    const result = await model.generateContent(prompt)
-    return res.json({ analysis: result.response.text() })
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+    const interaction = await ai.interactions.create({
+      model: process.env.GEMINI_MODEL || 'gemini-4-neon',
+      input: `Act as a cautious materials research assistant. Material: ${material}. Question: ${question || 'Describe research gaps and next investigations.'} Separate established findings from hypotheses. Do not invent citations or measured results. Give concise unresolved challenges, properties to measure, responsible experiments, and student research questions.`,
+    })
+    return res.json({ analysis: interaction.output_text })
   } catch (error) {
     console.error('Gemini gap analysis failed:', error)
     return res.status(502).json({ error: 'The research-gap service could not complete the request.' })
@@ -66,20 +69,32 @@ app.post('/api/ai/analyze', async (req, res) => {
     })
   }
 
-  const { wasteMaterial, composition, purity, technology, application } = req.body ?? {}
+  const wasteMaterial = readText(req.body, 'wasteMaterial', 300)
+  const composition = readText(req.body, 'composition', 1000)
+  const purity = readText(req.body, 'purity', 200)
+  const technology = readText(req.body, 'technology', 300)
+  const application = readText(req.body, 'application', 300)
   if (!wasteMaterial || !composition || !technology) {
     return res.status(400).json({ error: 'Waste material, composition and target technology are required.' })
   }
 
   try {
-    const ai = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
-    const model = ai.getGenerativeModel({
-      model: process.env.GEMINI_MODEL || 'gemini-1.5-flash',
-      generationConfig: { responseMimeType: 'application/json' },
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+    const interaction = await ai.interactions.create({
+      model: process.env.GEMINI_MODEL || 'gemini-4-neon',
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: materialAnalysisSchema,
+      },
+      input: `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Provide references only when verifiable; otherwise return an empty references list. Explicitly identify missing data.`,
     })
-    const prompt = `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Return JSON with these fields: potentialApplications, compatibilityReasons, importantProperties, processing, modifications, limitations, environmentalConcerns, researchReferences, experiments, confidence, evidenceLevel, missingData.`
-    const result = await model.generateContent(prompt)
-    return res.json(JSON.parse(result.response.text()))
+    const analysis = JSON.parse(interaction.output_text)
+    const arrays = ['potentialApplications', 'compatibilityReasons', 'importantProperties', 'processing', 'modifications', 'limitations', 'environmentalConcerns', 'researchReferences', 'experiments', 'missingData']
+    if (arrays.some(field => !isStringArray(analysis[field])) || typeof analysis.confidence !== 'string' || typeof analysis.evidenceLevel !== 'string') {
+      throw new Error('Gemini returned an invalid material-analysis response shape')
+    }
+    return res.json(analysis)
   } catch (error) {
     console.error('Gemini analysis failed:', error)
     return res.status(502).json({ error: 'The AI analysis service could not complete the request.' })

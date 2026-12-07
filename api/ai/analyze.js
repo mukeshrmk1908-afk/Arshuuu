@@ -1,4 +1,5 @@
-import { GoogleGenerativeAI } from '@google/generative-ai'
+import { GoogleGenAI } from '@google/genai'
+import { isStringArray, materialAnalysisSchema, readText } from './material-schema.js'
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -9,20 +10,32 @@ export default async function handler(req, res) {
     return res.status(503).json({ error: 'GEMINI_API_KEY is not configured', instruction: 'Add GEMINI_API_KEY in Vercel project environment variables.' })
   }
 
-  const { wasteMaterial, composition, purity, technology, application } = req.body ?? {}
+  const wasteMaterial = readText(req.body, 'wasteMaterial', 300)
+  const composition = readText(req.body, 'composition', 1000)
+  const purity = readText(req.body, 'purity', 200)
+  const technology = readText(req.body, 'technology', 300)
+  const application = readText(req.body, 'application', 300)
   if (!wasteMaterial || !composition || !technology) {
     return res.status(400).json({ error: 'Waste material, composition and target technology are required.' })
   }
 
   try {
-    const ai = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
-    const model = ai.getGenerativeModel({
-      model: process.env.GEMINI_MODEL || 'gemini-1.5-flash',
-      generationConfig: { responseMimeType: 'application/json' },
+    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY })
+    const interaction = await ai.interactions.create({
+      model: process.env.GEMINI_MODEL || 'gemini-4-neon',
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: materialAnalysisSchema,
+      },
+      input: `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Provide references only when verifiable; otherwise return an empty references list. Explicitly identify missing data.`,
     })
-    const prompt = `Act as a cautious materials scientist. Analyze this proposed pathway. Never invent measured values or citations. Separate established evidence, hypotheses and unknown data. Waste: ${wasteMaterial}. Composition: ${composition}. Purity: ${purity || 'Unknown'}. Target technology: ${technology}. Application: ${application || 'General solar use'}. Return JSON with: potentialApplications, compatibilityReasons, importantProperties, processing, modifications, limitations, environmentalConcerns, researchReferences, experiments, confidence, evidenceLevel, missingData.`
-    const result = await model.generateContent(prompt)
-    return res.status(200).json(JSON.parse(result.response.text()))
+    const analysis = JSON.parse(interaction.output_text)
+    const arrays = ['potentialApplications', 'compatibilityReasons', 'importantProperties', 'processing', 'modifications', 'limitations', 'environmentalConcerns', 'researchReferences', 'experiments', 'missingData']
+    if (arrays.some(field => !isStringArray(analysis[field])) || typeof analysis.confidence !== 'string' || typeof analysis.evidenceLevel !== 'string') {
+      throw new Error('Gemini returned an invalid material-analysis response shape')
+    }
+    return res.status(200).json(analysis)
   } catch (error) {
     console.error('Gemini analysis failed:', error)
     return res.status(502).json({ error: 'The AI analysis service could not complete the request.' })

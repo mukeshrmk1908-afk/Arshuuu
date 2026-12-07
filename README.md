@@ -21,7 +21,9 @@ cp .env.example .env
 npm run server
 ```
 
-The endpoint is `POST /api/ai/analyze`. It validates required inputs and requires a server-side Gemini key. Gemini responses must be treated as hypotheses until evidence is verified.
+The API uses Google's current `@google/genai` SDK and defaults to `gemini-4-neon`; set `GEMINI_MODEL` if you want another supported model. The endpoint is `POST /api/ai/analyze`. It validates required inputs and requires a server-side Gemini key. Gemini responses must be treated as hypotheses until evidence is verified.
+
+For Vercel, add `GEMINI_API_KEY` as a **Secret** environment variable for Production (and Preview/Development if desired), then redeploy. Never use a `VITE_` prefix for the key.
 
 ## Firebase
 
