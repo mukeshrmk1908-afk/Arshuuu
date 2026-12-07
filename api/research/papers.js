@@ -13,7 +13,12 @@ export default async function handler(req, res) {
     url.searchParams.set('search', query)
     url.searchParams.set('per-page', String(perPage))
     url.searchParams.set('mailto', process.env.OPENALEX_EMAIL || 'nanowaste@example.org')
-    const response = await fetch(url)
+    const response = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'NanoWaste-to-Solar/1.0 (https://nanowaste-to-solar.vercel.app)',
+      },
+    })
     if (!response.ok) throw new Error(`OpenAlex returned ${response.status}`)
     const data = await response.json()
     const results = (data.results || []).map((work) => ({

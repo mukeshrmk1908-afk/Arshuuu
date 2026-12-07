@@ -35,3 +35,9 @@ npm run preview
 ```
 
 When deploying, serve the frontend and Express API on a supported host, keep credentials only in server environment variables, and configure Firestore security rules to restrict user-owned records.
+
+## Deployment
+
+- Production: https://nanowaste-to-solar.vercel.app
+- GitHub: https://github.com/mukeshrmk1908-afk/Arshuuu
+- Vercel is connected to the GitHub repository and deploys the `main` branch automatically.
